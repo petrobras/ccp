@@ -67,3 +67,19 @@ suc.update(p=Q_(5, "bar"), T=Q_(50, "degC"))
 fig = suc.plot_envelope()  # plotly Figure with the P-T envelope
 fig = suc.plot_point(fig=fig)  # mark the state point on the envelope
 ```
+
+## Water saturation
+
+To saturate a dry gas composition with water at `(T, p)` (e.g. VRU suction):
+
+```python
+dry = {"Methane": 0.9, "Ethane": 0.1}
+wet = ccp.saturate_with_water(dry, T=Q_(36, "degC"), p=Q_(1.42, "bar"))
+wet_state = ccp.State.water_saturated(
+    fluid=dry, T=Q_(36, "degC"), p=Q_(1.42, "bar")
+)
+```
+
+- By default (`enhancement_factor=None`), solves the vapor-liquid fugacity balance ($f_{\text{H}_2\text{O}}^L(T, p) = y_{\text{H}_2\text{O}}\,\phi_{\text{H}_2\text{O}}^V(T, p, \mathbf{y})\,p$) with the chosen `EOS`. Pass `enhancement_factor=1.0` for ideal Dalton/Raoult saturation ($p_{\text{sat}}(T)/p$) or a custom positive factor.
+- If `fluid` already contains `"Water"` (or an alias like `"H2O"`), it is stripped with a warning and the dry basis is re-saturated.
+- **Limitations**: CoolProp and REFPROP model a single liquid phase (two-phase VLE, not three-phase VLLE with separate aqueous and hydrocarbon liquids). `REFPROP` and `HEOS` use IAPWS-95 for water; `PR` and `SRK` underpredict water vapor pressure by 13–22% near ambient temperature and overpredict water content at high pressure. `plot_envelope()` with water works on `REFPROP`, while CoolProp `HEOS` and cubic `PR`/`SRK` envelope tracers frequently fail or stop early when water is present. A saturated state sits right on the water dew line, so `State.water_saturated` can resolve to $Q \approx 0.999998$ (just inside the two-phase region) at low/moderate pressure.
