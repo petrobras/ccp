@@ -16,6 +16,7 @@
 - Creating a `State` requires keyword arguments, including `fluid=`.
 - Without REFPROP installed, ccp warns and falls back to CoolProp's `HEOS` backend — same API, slightly different property values. `ccp.config.EOS` controls the default.
 - `EOS="ideal"` (Z = 1, cp(T)) and `EOS="ideal:k=1.4"` (Z = 1, constant k) are for replicating ideal gas studies only, never for real analyses. The default polytropic method (`sandberg_colby`) does not reproduce the closed-form polytropic head: use `polytropic_method="huntington"` (exact for both models), or `"schultz"` or `"mallen_saville"` (exact for constant k only); the argument applies only to that point, so set `ccp.config.POLYTROPIC_METHOD` as well for maps and conversions. A state's EOS is fixed when it is built, and `ccp.config.EOS` only sets the default for new states.
+- Water-saturated gas (`ccp.saturate_with_water` / `ccp.State.water_saturated`): `REFPROP` and `HEOS` agree closely on equilibrium water content, whereas `PR` and `SRK` diverge significantly (13–22% low on $p_{\text{sat}}$ near ambient $T$, 30–75% high at 100+ bar). Flashes model a single liquid phase only (no separate aqueous + hydrocarbon liquid VLLE), and `plot_envelope()` with water is reliable on `REFPROP` but often fails on `HEOS`/`PR`/`SRK`.
 
 ## Points and impellers
 

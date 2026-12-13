@@ -997,6 +997,94 @@ class State(CP.AbstractState):
         )
         return cls(p=p, T=T, h=h, s=s, rho=rho, fluid=fluid, EOS=EOS, **kwargs)
 
+    @classmethod
+    @check_units
+    def water_saturated(
+        cls,
+        p=None,
+        T=None,
+        fluid=None,
+        EOS=None,
+        phase=None,
+        enhancement_factor=None,
+    ):
+        """Create a water-saturated thermodynamic state at ``(p, T)``.
+
+        Saturates the dry gas composition ``fluid`` with water at ``(T, p)``
+        using :func:`ccp.saturate_with_water` and returns the resulting
+        :class:`ccp.State`.
+
+        Parameters
+        ----------
+        p : float, pint.Quantity
+            Absolute pressure (Pa). Gauge units (e.g. ``barg``) are converted
+            with ``ccp.config.AMBIENT_PRESSURE``.
+        T : float, pint.Quantity
+            Temperature (K). Must lie between the triple point (273.16 K) and
+            critical temperature (647.096 K) of water.
+        fluid : dict
+            Dry gas composition (mole fractions). If ``"Water"`` is already
+            present, it is stripped with a warning and the dry basis is
+            re-saturated.
+        EOS : str, optional
+            Equation of state: ``"REFPROP"``, ``"HEOS"``, ``"PR"``, or
+            ``"SRK"``. Default is ``ccp.config.EOS``. Ideal-gas models are not
+            supported.
+        phase : str, None or False, optional
+            Phase specification passed to :class:`ccp.State`.
+        enhancement_factor : float, optional
+            Enhancement factor :math:`E = y_{\\mathrm{H_2O}} p / p_{\\mathrm{sat}}(T)`.
+            Default ``None`` solves the vapor-liquid fugacity balance with the
+            chosen ``EOS``. Pass ``1.0`` for ideal Dalton/Raoult saturation
+            (:math:`y_{\\mathrm{H_2O}} = p_{\\mathrm{sat}}(T) / p`) or a custom
+            positive factor.
+
+        Returns
+        -------
+        state : ccp.State
+            Water-saturated state at ``(p, T)``.
+
+        Notes
+        -----
+        A water-saturated state lies on the water dew line, so the unconstrained
+        flash at the saturation ``(p, T)`` can resolve to a vapour quality
+        slightly below 1 (e.g. ``Q ~ 0.999998``) when using the pure-liquid-water
+        fugacity approximation, which omits trace gas solubility in the aqueous
+        phase.
+
+        Phase envelopes (``plot_envelope``) and flashes in CoolProp/REFPROP
+        model only a single liquid phase (two-phase VLE, not three-phase VLLE
+        with separate aqueous and hydrocarbon liquids). ``plot_envelope`` works
+        with ``EOS="REFPROP"`` for water-containing natural gas mixtures, while
+        CoolProp ``HEOS`` and cubic ``PR``/``SRK`` envelope tracers often fail
+        or terminate early when water is present.
+
+        Examples
+        --------
+        >>> import ccp
+        >>> Q_ = ccp.Q_
+        >>> dry = {"Methane": 0.9, "Ethane": 0.1}
+        >>> s = ccp.State.water_saturated(
+        ...     fluid=dry, T=Q_(36, "degC"), p=Q_(1.42, "bar")
+        ... )
+        >>> round(s.fluid["WATER"], 4)
+        0.0422
+        """
+        if fluid is None:
+            raise TypeError("A fluid is required. Provide as fluid=dict(...)")
+        if p is None or T is None:
+            raise TypeError(
+                "Both p and T are required to create a water-saturated state."
+            )
+        wet_fluid = saturate_with_water(
+            fluid=fluid,
+            T=T,
+            p=p,
+            EOS=EOS,
+            enhancement_factor=enhancement_factor,
+        )
+        return cls(p=p, T=T, fluid=wet_fluid, EOS=EOS, phase=phase)
+
     def _solve_T_at_p(self, p, target, prop, rtol=1e-10, max_iter=40):
         """Single-phase (p, h) or (p, s) flash by Newton on T over (p, T) flashes.
 
@@ -1388,6 +1476,237 @@ class State(CP.AbstractState):
         )
 
         return fig
+
+
+_WATER_T_TRIPLE = 273.16  # K (physical triple point; cubic EOS return 0.0)
+
+
+@check_units
+def saturate_with_water(fluid, T, p, EOS=None, enhancement_factor=None):
+    """Return a water-saturated gas composition at ``(T, p)``.
+
+    Given a dry gas composition, temperature and pressure, computes the
+    equilibrium water mole fraction and returns the renormalized wet
+    composition dictionary with ``"Water"`` included.
+
+    Parameters
+    ----------
+    fluid : dict
+        Gas composition mapping component names to mole fractions (normalized
+        automatically; percentages summing to 100 are accepted). If ``"Water"``
+        (or an alias such as ``"H2O"``) is already present, it is stripped with
+        a warning and the remaining dry gas is re-saturated.
+    T : float, pint.Quantity
+        Temperature (K). Must lie between the triple point (273.16 K) and
+        critical temperature (647.096 K) of water.
+    p : float, pint.Quantity
+        Absolute pressure (Pa). Gauge units (e.g. ``barg``, ``psig``) are
+        converted using ``ccp.config.AMBIENT_PRESSURE``. Must exceed the water
+        saturation pressure at ``T``.
+    EOS : str, optional
+        Equation of state: ``"REFPROP"``, ``"HEOS"``, ``"PR"``, or ``"SRK"``.
+        Default is ``ccp.config.EOS``. Ideal-gas models (``"ideal"``) are not
+        supported.
+    enhancement_factor : float, optional
+        Ratio :math:`E = y_{\\mathrm{H_2O}} p / p_{\\mathrm{sat}}(T)` that
+        accounts for non-ideal vapor-phase fugacity and the liquid-phase
+        Poynting effect.
+
+        - ``None`` (default): solves the vapor-liquid fugacity balance
+          :math:`y_{\\mathrm{H_2O}} = f_{\\mathrm{H_2O}}^L(T, p) / (\\phi_{\\mathrm{H_2O}}^V(T, p, \\mathbf{y}) p)`
+          using the selected ``EOS``.
+        - ``float`` (e.g. ``1.0`` for ideal Dalton/Raoult saturation
+          :math:`y_{\\mathrm{H_2O}} = p_{\\mathrm{sat}}(T) / p`, or a custom
+          positive factor): computes
+          :math:`y_{\\mathrm{H_2O}} = E \\cdot p_{\\mathrm{sat}}(T) / p`.
+
+    Returns
+    -------
+    wet_fluid : dict
+        Renormalized mole-fraction dictionary preserving the dry component
+        keys with ``"Water"`` added (summing to 1.0).
+
+    Notes
+    -----
+    **Physics and approximations**: The default fugacity balance equates the
+    fugacity of water in the gas mixture to that of pure compressed liquid
+    water at ``(T, p)``. This captures both the Poynting pressure correction
+    and the real-gas mixture fugacity coefficient (including attractive
+    interactions with hydrocarbons, CO2 and H2S), and agrees closely with
+    REFPROP direct PT flashes and the McKetta-Wehe / GPSA chart. It neglects
+    trace gas solubility in the aqueous liquid phase (a ~0.005-0.3% effect for
+    sweet natural gas, slightly larger for high-pressure acid gas).
+
+    **EOS limitations**:
+
+    - ``"REFPROP"`` and ``"HEOS"`` use the IAPWS-95 equation for water and
+      accurate mixture interaction parameters for natural gas components.
+      However, ``"HEOS"`` lacks water binary interaction parameters for some
+      components (e.g. propylene, ethylene), and CoolProp's
+      ``build_phase_envelope`` often fails for water-containing mixtures under
+      ``"HEOS"``.
+    - Cubic equations (``"PR"``, ``"SRK"``) without tuned alpha functions and
+      binary interaction parameters underpredict pure water vapor pressure by
+      13-22% near ambient temperature and significantly overpredict water
+      content at high pressure (100+ bar).
+    - CoolProp and REFPROP flashes model a single liquid phase (two-phase VLE),
+      not three-phase VLLE (vapor + hydrocarbon liquid + separate aqueous
+      phase).
+
+    Examples
+    --------
+    >>> import ccp
+    >>> Q_ = ccp.Q_
+    >>> dry = {"Methane": 0.9, "Ethane": 0.1}
+    >>> wet = ccp.saturate_with_water(dry, T=Q_(36, "degC"), p=Q_(1.42, "bar"))
+    >>> round(wet["Water"], 4)
+    0.0422
+    """
+    if not isinstance(fluid, dict) or len(fluid) == 0:
+        raise ValueError(
+            "fluid must be a non-empty dictionary of component mole fractions."
+        )
+
+    if EOS is None:
+        EOS = ccp.config.EOS
+    if EOS.lower().startswith("ideal"):
+        raise ValueError(
+            f"saturate_with_water() is not supported with EOS={EOS!r}. "
+            "Use a real-gas EOS such as 'REFPROP', 'HEOS', 'PR', or 'SRK'."
+        )
+
+    if enhancement_factor is not None:
+        enhancement_factor = float(enhancement_factor)
+        if not (math.isfinite(enhancement_factor) and enhancement_factor > 0):
+            raise ValueError(
+                f"enhancement_factor must be finite and greater than 0, got {enhancement_factor}."
+            )
+
+    from collections import Counter
+
+    water_canonical = get_name("Water")
+    raw_keys = list(fluid.keys())
+    canonical_names = [get_name(k) for k in raw_keys]
+    fractions = [float(v) for v in fluid.values()]
+
+    if any(not math.isfinite(v) or v < 0 for v in fractions):
+        raise ValueError("All fluid mole fractions must be finite and non-negative.")
+
+    if len(set(canonical_names)) < len(canonical_names):
+        dupes = [name for name, count in Counter(canonical_names).items() if count > 1]
+        raise ValueError(
+            f"Repeated components in the fluid dictionary: {dupes}. "
+            "Check that different names don't resolve to the same "
+            "component (e.g. 'butane' and 'n-butane')."
+        )
+
+    total = sum(sorted(fractions))
+    if total <= 0:
+        raise ValueError("Sum of fluid mole fractions must be greater than 0.")
+    if not ((0.95 < total < 1.05) or (95 < total < 105)):
+        warn(f"Molar fraction far from 1 or 100% -> Total: {total}")
+
+    dry_keys = []
+    dry_names = []
+    dry_fracs = []
+    for raw_key, name, frac in zip(raw_keys, canonical_names, fractions):
+        if name == water_canonical:
+            warn(
+                f"Fluid already contains Water ({frac:g}); stripping existing "
+                "water and re-saturating on a dry basis.",
+                UserWarning,
+            )
+            continue
+        dry_keys.append(raw_key)
+        dry_names.append(name)
+        dry_fracs.append(frac)
+
+    if not dry_names:
+        raise ValueError("Cannot saturate pure Water; provide a dry gas composition.")
+
+    dry_total = sum(sorted(dry_fracs))
+    if dry_total <= 0:
+        raise ValueError("Sum of dry gas mole fractions must be greater than 0.")
+    dry_fracs = [f / dry_total for f in dry_fracs]
+    normalize_mix(dry_fracs)
+
+    T_K = float(T.to("kelvin").m)
+    p_Pa = float(p.to("pascal").m)
+    if not (math.isfinite(T_K) and math.isfinite(p_Pa) and p_Pa > 0):
+        raise ValueError(f"Invalid state conditions: T={T}, p={p}.")
+
+    water = CP.AbstractState(EOS, "Water")
+    T_triple = max(water.Ttriple(), _WATER_T_TRIPLE)
+    T_crit = water.T_critical()
+    if not (T_triple < T_K < T_crit):
+        raise ValueError(
+            f"Temperature {T_K:.2f} K is outside the liquid-water range "
+            f"({T_triple:.2f} K < T < {T_crit:.2f} K)."
+        )
+
+    water.update(CP.QT_INPUTS, 0, T_K)
+    psat = water.p()
+    if p_Pa <= psat:
+        raise ValueError(
+            f"Pressure ({p_Pa:.1f} Pa) must be greater than the water saturation "
+            f"pressure ({psat:.1f} Pa) at T={T_K:.2f} K."
+        )
+
+    if enhancement_factor is not None:
+        y_w = enhancement_factor * psat / p_Pa
+    else:
+        water.specify_phase(CP.iphase_liquid)
+        water.update(CP.PT_INPUTS, p_Pa, T_K)
+        f_liq = water.fugacity(0)
+
+        fluid_str = "&".join([*dry_names, "Water"])
+        try:
+            mix = CP.AbstractState(EOS, fluid_str)
+        except ValueError as e:
+            raise ValueError(
+                f"Could not create {EOS!r} mixture with Water ({fluid_str}). "
+                "Consider using EOS='REFPROP' or passing enhancement_factor=1.0 "
+                "for ideal vapor-pressure saturation."
+            ) from e
+
+        water_idx = len(dry_names)
+        y_w = min(psat / p_Pa, 0.99)
+        mix.specify_phase(CP.iphase_gas)
+        for _ in range(50):
+            z = [x * (1.0 - y_w) for x in dry_fracs] + [y_w]
+            mix.set_mole_fractions(z)
+            mix.update(CP.PT_INPUTS, p_Pa, T_K)
+            phi_w = mix.fugacity_coefficient(water_idx)
+            if not (math.isfinite(phi_w) and phi_w > 0):
+                raise ValueError(
+                    f"Non-physical water fugacity coefficient ({phi_w}) from "
+                    f"EOS={EOS!r} at T={T_K:.2f} K, p={p_Pa:.1f} Pa."
+                )
+            y_new = f_liq / (phi_w * p_Pa)
+            if not (0.0 < y_new < 1.0):
+                raise ValueError(
+                    f"Computed water mole fraction ({y_new:g}) is outside (0, 1) "
+                    f"at T={T_K:.2f} K, p={p_Pa:.1f} Pa with EOS={EOS!r}."
+                )
+            if abs(y_new - y_w) <= 1e-10 * max(1.0, y_w):
+                y_w = y_new
+                break
+            y_w = y_new
+        else:
+            raise ValueError(
+                f"Water saturation fugacity iteration did not converge with "
+                f"EOS={EOS!r} at T={T_K:.2f} K, p={p_Pa:.1f} Pa."
+            )
+
+    if not (0.0 < y_w < 1.0):
+        raise ValueError(
+            f"Computed water mole fraction ({y_w:g}) is outside (0, 1) "
+            f"at T={T_K:.2f} K, p={p_Pa:.1f} Pa."
+        )
+
+    wet_fracs = [x * (1.0 - y_w) for x in dry_fracs] + [float(y_w)]
+    wet_keys = [*dry_keys, "Water"]
+    return dict(zip(wet_keys, wet_fracs))
 
 
 class IdealGasWarning(UserWarning):

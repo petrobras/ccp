@@ -187,7 +187,7 @@ _pio.templates.default = "ccp"
 from . import units
 from .config.units import ambient_pressure, set_ambient_pressure
 from .config.fluids import fluid_list
-from .state import State
+from .state import State, saturate_with_water
 from .point import Point
 from .curve import Curve
 from .impeller import Impeller, impeller_example
@@ -202,6 +202,7 @@ from .analytics.fleet import Fleet, FleetPriors, FleetUnit
 
 __all__ = [
     "State",
+    "saturate_with_water",
     "Point",
     "Curve",
     "Impeller",

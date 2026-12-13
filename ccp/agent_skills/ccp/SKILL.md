@@ -24,7 +24,7 @@ Concise recipes for centrifugal compressor performance analysis with ccp. Each f
 
 | Recipe | File | Key Methods |
 |--------|------|-------------|
-| Thermodynamic states and fluids | [states_and_fluids.md](states_and_fluids.md) | `State`, `fluid_list`, `plot_envelope` |
+| Thermodynamic states and fluids | [states_and_fluids.md](states_and_fluids.md) | `State`, `fluid_list`, `saturate_with_water`, `plot_envelope` |
 | Performance points | [points.md](points.md) | `Point`, `ccp.config.POLYTROPIC_METHOD` |
 | Impellers and performance maps | [impellers.md](impellers.md) | `Impeller`, `point`, `curve`, `head_plot`, `save`/`load` |
 | Importing curves from charts (Engauge) | [engauge_import.md](engauge_import.md) | `Impeller.load_from_engauge_csv` |
