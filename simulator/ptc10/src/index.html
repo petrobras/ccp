@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ccp · ASME PTC 10 Type 2 Performance Test Simulator</title>
+<!-- __INJECT_FONTS__ -->
+<!-- __INJECT_STYLE__ -->
+</head>
+<body>
+<div class="app">
+  <!-- Sphinx Book Theme Header Bar with official ccp volute logo -->
+  <header class="topbar">
+    <div class="brand-wrap">
+      <svg class="ccp-logo" viewBox="0 0 794 777" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <g transform="translate(243.1,-149.5)" fill="none">
+          <circle class="logo-stroke" cx="148.45" cy="560.67" r="116.70" stroke-width="15"/>
+          <circle class="logo-stroke" cx="148.45" cy="560.67" r="137.44" stroke-width="20"/>
+          <path class="logo-stroke" d="M 318.57,425.87 A 243.70,243.70 0 0 1 311.54,713.65 A 243.70,243.70 0 0 1 35.10,793.96 A 243.70,243.70 0 0 1 -125.03,554.75 A 243.70,243.70 0 0 1 54.56,329.78" stroke-width="28"/>
+          <path class="logo-stroke" d="M 227.80,448.54 433.12,408.14 406.70,267.43 53.37,329.91" stroke-width="28" stroke-linejoin="round"/>
+          <circle class="logo-stroke" cx="148.45" cy="560.67" r="11" stroke-width="8"/>
+          <path class="logo-stroke" d="m 156.33,565.84 c 0,0 46.42,33.20 108.42,-4.80" stroke-width="10"/>
+          <path class="logo-stroke" d="m 146.28,571.30 c 0,0 -33.20,46.42 4.80,108.42" stroke-width="10"/>
+          <path class="logo-stroke" d="m 139.39,561.26 c 0,0 -46.42,-33.20 -108.42,4.80" stroke-width="10"/>
+          <path class="logo-stroke" d="m 151.22,550.44 c 0,0 33.20,-46.42 -4.80,-108.42" stroke-width="10"/>
+          <path class="logo-stroke" d="m 158.56,558.77 c 0,0 56.56,-7.62 75.69,-77.78" stroke-width="10"/>
+          <path class="logo-stroke" d="m 152.16,569.18 c 0,0 7.62,56.56 77.78,75.69" stroke-width="10"/>
+          <path class="logo-stroke" d="m 139.61,566.00 c 0,0 -56.56,7.62 -75.69,77.78" stroke-width="10"/>
+          <path class="logo-stroke" d="m 143.15,551.66 c 0,0 -7.62,-56.56 -77.78,-75.69" stroke-width="10"/>
+        </g>
+      </svg>
+      <div class="brand">
+        <span class="eyebrow"><span class="ccp-pill">ccp</span> ASME PTC 10 &middot; Type 2 Closed-Loop Test Bench</span>
+        <h1>STC-380 &middot; 6-Stage Straight-Through Centrifugal Compressor</h1>
+      </div>
+    </div>
+    <div class="toolbar">
+      <label class="preset-picker">
+        <span class="picker-lbl">Scenario</span>
+        <select id="selPreset" aria-label="Select test scenario or guided tutorial"></select>
+      </label>
+      <div class="transport">
+        <button id="btnPlay" class="btn btn-primary" type="button" title="Play or pause real-time simulation (Space)">Pause</button>
+        <div class="rate-group" role="group" aria-label="Simulation speed multiplier">
+          <button type="button" class="btn btn-rate active" data-rate="1" title="Real-time 1× — use for valve tweaks, gas dosing &amp; surge ripples (Key: 1)">1&times;</button>
+          <button type="button" class="btn btn-rate" data-rate="10" title="10× speed — observe thermowell &amp; cooler transients (Key: 2)">10&times;</button>
+          <button type="button" class="btn btn-rate" data-rate="100" title="100× fast-forward — complete 15 min steel thermal soak in 9 s (Key: 3)">100&times;</button>
+        </div>
+        <button id="btnReset" class="btn" type="button" title="Reset current scenario (R)">Reset</button>
+        <span class="clock" id="simClock" title="Elapsed shop test bench time">00:00.0</span>
+        <button id="btnTheme" class="btn btn-theme" type="button" title="Toggle light / dark ccp documentation theme" aria-label="Toggle light or dark theme">&#9790;</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Scenario Summary Banner -->
+  <div class="scenario-strip" id="scenarioStrip">
+    <div class="scenario-summary">
+      <span class="scenario-badge" id="scenarioBadge">Machine Condition</span>
+      <span id="scenarioText">Nominal STC-380 unit charged with 78% CO₂ / 22% R134a at 2.0 bara.</span>
+    </div>
+    <div class="bench-pills">
+      <span class="pill" id="pillSimilarity">PTC 10 Type 2: Compliant</span>
+      <span class="pill" id="pillThermal">Thermal: Soaked</span>
+      <span class="pill" id="pillRegime">Flow: Stable</span>
+      <span class="pill pill-neutral" id="pillPowerCompare">Test Power: 610 kW (vs 9,555 kW design)</span>
+    </div>
+  </div>
+
+  <!-- Hero Stage: Closed-Loop Schematic (Left) + Overlaid Performance Map (Right) -->
+  <main class="hero-grid">
+    <!-- Left Hero: Interactive Closed-Loop Test Stand P&ID -->
+    <section class="card schematic-card" aria-label="Closed-loop test stand schematic">
+      <div class="card-head">
+        <div>
+          <h2>Closed-Loop Test Stand Schematic</h2>
+          <p class="card-sub">Click gas manifold valves or adjust controls below &middot; Balance line tees downstream of FE-101 &amp; T<sub>1</sub></p>
+        </div>
+        <div class="gc-bar" id="gcReadout" title="Live loop gas chromatograph molar composition">
+          <span>CO<sub>2</sub> <b id="gcCo2">78.0%</b></span>
+          <span class="sep">&middot;</span>
+          <span>R134a <b id="gcR134a">22.0%</b></span>
+          <span class="sep">&middot;</span>
+          <span>N<sub>2</sub> <b id="gcN2">0.0%</b></span>
+          <span class="sep">&middot;</span>
+          <span>MW <b id="gcMw">56.8</b> g/mol</span>
+        </div>
+      </div>
+      <div class="schematic-stage" id="schematicHost"></div>
+    </section>
+
+    <!-- Right Hero: Overlaid Compressor Performance Map -->
+    <section class="card map-card" aria-label="Overlaid compressor performance map">
+      <div class="card-head map-head">
+        <div>
+          <h2>Overlaid Contract Performance Map</h2>
+          <p class="card-sub" id="mapSubtitle">Expected curves @ 18.0 bara, 36.0 &deg;C (MW 22.97) vs converted shop test points</p>
+        </div>
+        <div class="seg-tabs" id="mapAxisTabs" role="tablist" aria-label="Select compressor map Y axis">
+          <button type="button" class="seg-btn active" data-axis="head" role="tab" aria-selected="true">Head</button>
+          <button type="button" class="seg-btn" data-axis="eff" role="tab" aria-selected="false">Efficiency</button>
+          <button type="button" class="seg-btn" data-axis="p2" role="tab" aria-selected="false">Disch. P<sub>2</sub></button>
+          <button type="button" class="seg-btn" data-axis="power" role="tab" aria-selected="false">Shaft power</button>
+        </div>
+      </div>
+
+      <div class="map-legend">
+        <span class="leg-item"><i class="sw sw-exp"></i>Expected design (11,800 RPM)</span>
+        <span class="leg-item"><i class="sw sw-off"></i>Off-design speeds</span>
+        <span class="leg-item"><i class="sw sw-surge"></i>Surge limit</span>
+        <span class="leg-item"><i class="sw sw-guar"></i>Guarantee</span>
+        <span class="leg-item"><i class="sw sw-live"></i>Live converted</span>
+        <span class="leg-item"><i class="sw sw-rec"></i>Recorded test pts</span>
+        <span class="leg-item" id="legRotor" hidden><i class="sw sw-rot"></i>Internal rotor pts</span>
+      </div>
+
+      <div class="canvas-wrap map-canvas-wrap">
+        <canvas id="mapCanvas"></canvas>
+        <div class="map-tooltip" id="mapTooltip" hidden></div>
+      </div>
+
+      <div class="map-footer">
+        <div class="record-group">
+          <button type="button" id="btnRecord" class="btn btn-accent" title="Average 3 readings and convert test point to contract conditions (Key: P)">
+            <span class="rec-dot"></span>Record test point <kbd>P</kbd>
+          </button>
+          <button type="button" id="btnClearPts" class="btn" title="Clear all recorded points">Clear (<span id="ptCount">0</span>)</button>
+          <span class="stability-hint" id="stabilityHint">Steady &middot; ready to record</span>
+        </div>
+        <div class="ptc-toggles">
+          <label title="Apply ASME PTC 10-2022 Colebrook Reynolds number roughness correction">
+            <input type="checkbox" id="chkReynolds" checked> <span>Reynolds corr.</span>
+          </label>
+          <label title="Separate FE-102 balance-piston recirculation between test and contract conditions (ccp.StraightThrough)">
+            <input type="checkbox" id="chkBalCorr" checked> <span>Balance-line corr.</span>
+          </label>
+          <label title="Variable-speed API 617 evaluation: adjust converted contract speed so curve matches guarantee discharge pressure p2 at 9,000 m³/h">
+            <input type="checkbox" id="chkMatchP2"> <span>Match guarantee p<sub>2</sub> speed</span>
+          </label>
+          <label title="Overlay internal 1st-stage rotor performance (removing balance-piston thermal mixing penalty)">
+            <input type="checkbox" id="chkShowRotor"> <span>Show rotor (internal) pts</span>
+          </label>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Bottom Band: Operator Desk + Orifice / Surge Monitor + PTC 10 Notebook -->
+  <section class="desk-grid">
+    <!-- 1. Operator Control Desk -->
+    <div class="card desk-card" aria-label="Test bench operator controls">
+      <div class="card-head">
+        <h2>Operator Control Desk</h2>
+        <span class="card-tag">Real-time actuators</span>
+      </div>
+
+      <div class="ctrl-block">
+        <div class="ctrl-top">
+          <label for="rngSpeed">Compressor speed <code>N<sub>t</sub></code></label>
+          <span class="ctrl-val"><b id="valSpeed">7,244</b> RPM <small id="valSpeedSub">(61.4% N<sub>c</sub>)</small></span>
+        </div>
+        <input type="range" id="rngSpeed" min="5000" max="9500" step="5" value="7244">
+        <div class="nudge-row">
+          <button type="button" class="nudge" data-speed-step="-100">&minus;100</button>
+          <button type="button" class="nudge" data-speed-step="-20">&minus;20</button>
+          <button type="button" class="nudge" data-speed-step="20">+20</button>
+          <button type="button" class="nudge" data-speed-step="100">+100</button>
+          <button type="button" class="nudge nudge-smart" id="btnAutoSpeed" title="Set test speed to match contract impeller Mach / volume ratio for current loop gas">Match Type-2 speed</button>
+        </div>
+      </div>
+
+      <div class="ctrl-block">
+        <div class="ctrl-top">
+          <label for="rngValve">Discharge throttle valve <code>HV-101</code></label>
+          <span class="ctrl-val"><b id="valValve">55.5</b>% open</span>
+        </div>
+        <input type="range" id="rngValve" min="20" max="95" step="0.1" value="55.5">
+        <div class="nudge-row">
+          <button type="button" class="nudge" data-valve-step="-5">&minus;5%</button>
+          <button type="button" class="nudge" data-valve-step="-1">&minus;1%</button>
+          <button type="button" class="nudge" data-valve-step="-0.3" title="Fine throttle step for surge search">&minus;0.3%</button>
+          <button type="button" class="nudge" data-valve-step="0.3" title="Fine open step">+0.3%</button>
+          <button type="button" class="nudge" data-valve-step="1">+1%</button>
+          <button type="button" class="nudge nudge-recover" data-valve-step="8" title="Quickly open throttle valve to recover from surge">+8% Open</button>
+        </div>
+      </div>
+
+      <div class="ctrl-block">
+        <div class="ctrl-top">
+          <span>Loop gas manifold <small class="muted">(click to toggle or hold to dose)</small></span>
+          <span class="ctrl-val">Inventory <b id="valInv">90.0</b> kg</span>
+        </div>
+        <div class="manifold-row">
+          <button type="button" class="gas-btn gas-co2" data-gas="co2" title="Inject pure CO2 (MW 44.0 g/mol) to raise loop pressure">
+            <span class="gas-ind"></span><span>+ CO<sub>2</sub></span>
+          </button>
+          <button type="button" class="gas-btn gas-r134a" data-gas="r134a" title="Inject heavy refrigerant R134a (MW 102.0 g/mol) to increase MW &amp; Mach number">
+            <span class="gas-ind"></span><span>+ R134a</span>
+          </button>
+          <button type="button" class="gas-btn gas-n2" data-gas="n2" title="Inject dry N2 (MW 28.0 g/mol) to lower MW">
+            <span class="gas-ind"></span><span>+ N<sub>2</sub></span>
+          </button>
+          <button type="button" class="gas-btn gas-vent" data-gas="vent" title="Vent loop gas to flare/atmosphere to lower loop pressure">
+            <span class="gas-ind"></span><span>Vent loop</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="ctrl-block ctrl-compact">
+        <div class="ctrl-top">
+          <label for="rngCooler">Suction cooler <code>E-101</code> setpoint</label>
+          <span class="ctrl-val"><b id="valCooler">30.0</b> &deg;C <small class="muted">(T<sub>1</sub> = <span id="valT1Live">30.0</span> &deg;C)</small></span>
+        </div>
+        <input type="range" id="rngCooler" min="20" max="45" step="0.5" value="30">
+      </div>
+    </div>
+
+    <!-- 2. Flow Orifice FE-101 & Surge Strip Chart -->
+    <div class="card strip-card" aria-label="Main flow orifice differential pressure and surge monitor">
+      <div class="card-head">
+        <div>
+          <h2>Flow Orifice <code>FE-101</code> &amp; Surge Monitor</h2>
+          <p class="card-sub">Watch orifice &Delta;P oscillations as flow approaches surge (&sect;3.2.10)</p>
+        </div>
+        <button type="button" id="btnZoomDp" class="btn btn-xs active" title="Auto-zoom FE-101 dP trace around mean value to magnify small pre-surge ripples">Magnify ripples</button>
+      </div>
+
+      <div class="strip-kpis">
+        <div class="kpi">
+          <span class="kpi-lbl">FE-101 &Delta;P</span>
+          <span class="kpi-val"><b id="kpiDp1">11.40</b> kPa</span>
+        </div>
+        <div class="kpi">
+          <span class="kpi-lbl">&Delta;P Pulsation</span>
+          <span class="kpi-val" id="kpiOscWrap"><b id="kpiOsc">0.3</b>%</span>
+        </div>
+        <div class="kpi">
+          <span class="kpi-lbl">Test Flow Q<sub>1</sub></span>
+          <span class="kpi-val"><b id="kpiQ1Test">5,540</b> m&sup3;/h</span>
+        </div>
+        <div class="kpi">
+          <span class="kpi-lbl">Balance FE-102</span>
+          <span class="kpi-val"><b id="kpiBalFlow">520</b> kg/h <small id="kpiBalPct">(2.0%)</small></span>
+        </div>
+      </div>
+
+      <div class="canvas-wrap strip-canvas-wrap">
+        <canvas id="stripCanvas"></canvas>
+      </div>
+    </div>
+
+    <!-- 3. PTC 10 Engineer Notebook (Guide & Verdict / Similarity / Points) -->
+    <div class="card notebook-card" aria-label="PTC 10 engineering notebook">
+      <div class="card-head nb-head">
+        <div class="seg-tabs" id="nbTabs" role="tablist">
+          <button type="button" class="seg-btn active" data-nbtab="guide" role="tab" aria-selected="true">Guide &amp; Verdict</button>
+          <button type="button" class="seg-btn" data-nbtab="sim" role="tab" aria-selected="false">PTC 10 Similarity</button>
+          <button type="button" class="seg-btn" data-nbtab="pts" role="tab" aria-selected="false">Points (<span id="nbPtCount">0</span>)</button>
+        </div>
+      </div>
+
+      <!-- Tab 1: Scenario Guide + Live API 617 Verdict -->
+      <div class="nb-pane" id="paneGuide">
+        <div id="verdictBox" class="verdict-box verdict-empty">
+          Record at least 2 test points bracketing <b>9,000 m&sup3;/h</b> converted flow to compute the API 617 guarantee evaluation.
+        </div>
+        <div id="guideBody" class="guide-body"></div>
+      </div>
+
+      <!-- Tab 2: ASME PTC 10 Type 2 Similarity Gauges -->
+      <div class="nb-pane" id="paneSim" hidden>
+        <p class="sim-intro">ASME PTC 10 Type 2 requires dimensionless aerodynamic similitude between test gas and contract gas at each test point:</p>
+        <div class="sim-bars" id="simBars"></div>
+        <div class="sim-compare" id="simCompare"></div>
+        <div class="sim-advice" id="simAdvice"></div>
+      </div>
+
+      <!-- Tab 3: Recorded Test & Converted Points Table -->
+      <div class="nb-pane" id="panePts" hidden>
+        <div class="pts-table-wrap">
+          <table class="pts-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th title="Test speed &amp; suction/discharge pressures">Test N / p<sub>1</sub>&rarr;p<sub>2</sub></th>
+                <th title="Measured test suction flow &amp; balance leak %">Test Q<sub>1</sub> (Bal)</th>
+                <th title="Converted contract flow at 18 bara, 36 °C">Conv Q<sub>1</sub></th>
+                <th title="Converted polytropic head">Hp<sub>c</sub></th>
+                <th title="Converted flange polytropic efficiency">&eta;<sub>p,c</sub></th>
+                <th title="Converted contract shaft power">P<sub>c</sub></th>
+                <th title="PTC 10 Type 2 similarity status">PTC</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="ptsTbody">
+              <tr><td colspan="9" class="empty-row">No points recorded yet. Stabilize bench and click <b>Record test point</b>.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- __INJECT_DATA__ -->
+<!-- __INJECT_SCRIPTS__ -->
+</body>
+</html>

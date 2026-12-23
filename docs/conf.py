@@ -265,6 +265,25 @@ texinfo_documents = [
 ]
 
 
+def _build_ptc10_simulator(app, exception):
+    """Bundle simulator/ptc10 into <outdir>/_static/ptc10_simulator.html."""
+    if exception is not None or getattr(app.builder, "format", "") != "html":
+        return
+    import importlib.util
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parent.parent
+    build_script = repo_root / "simulator" / "ptc10" / "build.py"
+    if not build_script.is_file():
+        return
+    spec = importlib.util.spec_from_file_location("ptc10_build", build_script)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    out_file = Path(app.outdir) / "_static" / "ptc10_simulator.html"
+    mod.build(out_path=out_file)
+
+
 def setup(app):
     app.add_css_file("custom.css")
     app.add_js_file("custom.js")
+    app.connect("build-finished", _build_ptc10_simulator)

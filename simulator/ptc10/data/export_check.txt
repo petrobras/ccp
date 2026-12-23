@@ -1,0 +1,19 @@
+ASME PTC 10 Simulator Data Verification (2026-12-23, ccp 0.5.3, EOS=REFPROP)
+==================================================================================
+Machine: STC-380 (6-Stage Straight-Through Barrel Compressor)
+Geometry: D = 380.0 mm, b = 27.0 mm, roughness = 1.00 um
+Contract Guarantee @ 11800 RPM, p1 = 18.0 bara, T1 = 36.0 degC, MW = 22.969 g/mol:
+  Q1 = 9000.0 m3/h (152237.9 kg/h), Hp = 188.000 kJ/kg, eff = 83.500%
+  p2 = 79.211 bara, T2 = 159.82 degC, Shaft Power = 9555.2 kW
+  Mach = 0.6448, Reynolds = 9011737, Volume ratio = 3.1233
+  Nominal balance line flow @ design = 3044.8 kg/h (k_bal = 1.4723e-05 SI)
+
+Nominal Type 2 Test Equivalent Speed (78% CO2 / 22% R134a @ 2.0 bara, 30 degC): 7244 RPM
+Reference 5-point Type 2 conversion via ccp.StraightThrough (with balance line & Reynolds corr):
+  P1: Test Q=6692.7 m3/h, p2=6.301 bara, T2=115.25 C, eff_t=75.89%  -->  Conv Q=10972.2 m3/h, Hp=153.50 kJ/kg, eff_c=78.19%, p2_c=61.83 bara
+  P2: Test Q=6126.5 m3/h, p2=7.381 bara, T2=121.55 C, eff_t=81.06%  -->  Conv Q=10017.0 m3/h, Hp=175.22 kJ/kg, eff_c=82.77%, p2_c=72.53 bara
+  P3: Test Q=5543.2 m3/h, p2=8.072 bara, T2=126.93 C, eff_t=82.21%  -->  Conv Q= 9054.6 m3/h, Hp=188.30 kJ/kg, eff_c=83.74%, p2_c=79.42 bara
+  P4: Test Q=5160.0 m3/h, p2=8.586 bara, T2=131.93 C, eff_t=81.92%  -->  Conv Q= 8425.9 m3/h, Hp=197.89 kJ/kg, eff_c=83.44%, p2_c=84.57 bara
+  P5: Test Q=4603.2 m3/h, p2=9.105 bara, T2=138.13 C, eff_t=80.62%  -->  Conv Q= 7515.1 m3/h, Hp=207.63 kJ/kg, eff_c=82.22%, p2_c=89.79 bara
+
+Output JSON size: 330.7 KB
