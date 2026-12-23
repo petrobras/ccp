@@ -66,6 +66,19 @@ you through the process of improving ccp.
 
 :::
 
+:::{grid-item-card}
+:columns: 12
+:class-body: text-center
+:link: user_guide/ptc10_simulator
+:link-type: doc
+```{image} /_static/img/simulator.svg
+:height: 50
+```
+### ASME PTC 10 Test Bench Simulator
+
+Interactive browser simulator of an ASME PTC 10 Type 2 closed-loop performance test — control speed, throttle valve, gas mixture (`CO₂ / R134a / N₂`), balance-piston diagnostics, thermal soak, and surge search live.
+:::
+
 ::::
 
 

@@ -54,7 +54,8 @@ def build_font_css() -> str:
     return "<style>\n" + "\n".join(rules) + "\n</style>"
 
 
-def build() -> Path:
+def build(out_path: Path | None = None) -> Path:
+    target_html = Path(out_path) if out_path is not None else OUT_HTML
     if not DATA_PATH.is_file():
         raise FileNotFoundError(
             f"Missing {DATA_PATH}. Run `uv run python simulator/ptc10/export_data.py`."
@@ -97,10 +98,11 @@ def build() -> Path:
             f"External URLs found in standalone offline HTML: {non_svg_urls}"
         )
 
-    OUT_HTML.write_text(html, encoding="utf-8")
-    size_bytes = OUT_HTML.stat().st_size
-    print(f"Built standalone offline simulator: {OUT_HTML} ({size_bytes:,} bytes)")
-    return OUT_HTML
+    target_html.parent.mkdir(parents=True, exist_ok=True)
+    target_html.write_text(html, encoding="utf-8")
+    size_bytes = target_html.stat().st_size
+    print(f"Built standalone offline simulator: {target_html} ({size_bytes:,} bytes)")
+    return target_html
 
 
 if __name__ == "__main__":

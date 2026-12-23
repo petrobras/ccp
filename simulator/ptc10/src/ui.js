@@ -211,23 +211,51 @@
 
     btnReset.addEventListener('click', () => loadPreset(currentPreset.id));
 
-    // Light / Dark theme toggle (matches pydata-sphinx-theme / sphinx-book-theme data-theme attribute)
-    function applyTheme(theme) {
+    // Light / Dark theme toggle (matches pydata-sphinx-theme / sphinx-book-theme data-theme attribute,
+    // and auto-syncs with parent ReadTheDocs page when embedded in an iframe)
+    function applyTheme(theme, skipSave) {
       const next = theme === 'dark' ? 'dark' : 'light';
       document.documentElement.setAttribute('data-theme', next);
       if (btnTheme) {
         btnTheme.innerHTML = next === 'dark' ? '&#9728;' : '&#9790;';
         btnTheme.title = next === 'dark' ? 'Switch to light ccp docs theme' : 'Switch to dark ccp docs theme';
       }
-      try { root.localStorage.setItem('ccp_ptc10_theme', next); } catch (_) { /* file:// storage may be disabled */ }
+      if (!skipSave) {
+        try { root.localStorage.setItem('ccp_ptc10_theme', next); } catch (_) { /* file:// storage may be disabled */ }
+      }
       mapChart.render(sim.getReadout(), sim.getRecordedPoints());
       stripChart.render();
     }
 
+    let syncedWithParentDocs = false;
     try {
-      const saved = root.localStorage && root.localStorage.getItem('ccp_ptc10_theme');
-      if (saved === 'dark' || saved === 'light') applyTheme(saved);
-    } catch (_) { /* ignore */ }
+      if (root.parent && root.parent !== root && root.parent.document) {
+        document.documentElement.classList.add('is-embedded');
+        const parentHtml = root.parent.document.documentElement;
+        const syncFromParent = () => {
+          const pTheme = parentHtml.getAttribute('data-theme');
+          if (pTheme === 'dark' || pTheme === 'light') {
+            applyTheme(pTheme, true);
+          }
+        };
+        syncFromParent();
+        const ParentMO = root.parent.MutationObserver || root.MutationObserver;
+        if (typeof ParentMO !== 'undefined') {
+          const obs = new ParentMO(syncFromParent);
+          obs.observe(parentHtml, { attributes: true, attributeFilter: ['data-theme'] });
+        }
+        syncedWithParentDocs = true;
+      }
+    } catch (_) {
+      /* Cross-origin parent or standalone window */
+    }
+
+    if (!syncedWithParentDocs) {
+      try {
+        const saved = root.localStorage && root.localStorage.getItem('ccp_ptc10_theme');
+        if (saved === 'dark' || saved === 'light') applyTheme(saved);
+      } catch (_) { /* ignore */ }
+    }
 
     if (btnTheme) {
       btnTheme.addEventListener('click', () => {
