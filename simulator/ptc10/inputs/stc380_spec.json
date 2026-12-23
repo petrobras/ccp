@@ -1,0 +1,88 @@
+{
+  "machine": {
+    "id": "stc-380",
+    "name": "STC-380",
+    "title": "6-Stage Straight-Through Barrel Compressor",
+    "description": "De-identified public tutorial model of a high-pressure offshore main gas centrifugal compressor with external balance piston return line, configured for ASME PTC 10 Type 2 closed-loop testing.",
+    "D_m": 0.380,
+    "b_m": 0.027,
+    "roughness_m": 1.0e-6,
+    "casing_area_m2": 8.0,
+    "casing_htc_kW_m2K": 0.0136,
+    "suction_nozzle_D_m": 0.300,
+    "discharge_nozzle_D_m": 0.200,
+    "speed_design_rpm": 11800,
+    "speed_mcs_rpm": 12400,
+    "speed_trip_rpm": 12770,
+    "speed_min_rpm": 8260,
+    "map_speeds_rpm": [8260, 9440, 10620, 11800, 12400],
+    "mech_loss_design_kW": 34.0,
+    "mech_loss_exp": 2.0,
+    "balance_leak_frac_design": 0.020
+  },
+  "contract": {
+    "p1_bara": 18.0,
+    "T1_C": 36.0,
+    "Q1_guarantee_m3h": 9000.0,
+    "Hp_guarantee_kJkg": 188.0,
+    "eff_guarantee": 0.835,
+    "fluid": {
+      "methane": 0.715,
+      "ethane": 0.090,
+      "propane": 0.052,
+      "butane": 0.016,
+      "isobutane": 0.009,
+      "pentane": 0.005,
+      "nitrogen": 0.018,
+      "carbon dioxide": 0.095
+    }
+  },
+  "rotor_aero": {
+    "comment": "Dimensionless rotor characteristic psi_r(phi_r, Ma_r) and eff_r(phi_r, Ma_r) at design Reynolds, calibrated so flange-to-flange performance (including 2.0% nominal balance piston return flow) hits the guarantee point (9000 m3/h, 188.0 kJ/kg, 83.5%) at 11800 RPM.",
+    "phi_surge_base": 0.0775,
+    "phi_stonewall_base": 0.1195,
+    "phi_peak_eff": 0.0925,
+    "mach_ref": 0.646,
+    "mach_stonewall_slope": -0.020,
+    "mach_surge_slope": 0.010,
+    "mach_eff_penalty": 0.022
+  },
+  "test_bench": {
+    "nominal_fluid": {
+      "carbon dioxide": 0.78,
+      "R134a": 0.22,
+      "nitrogen": 0.00
+    },
+    "p_amb_bara": 1.013,
+    "T_amb_C": 22.0,
+    "p1_nominal_bara": 2.00,
+    "T1_nominal_C": 30.0,
+    "V1_m3": 6.5,
+    "V2_m3": 3.2,
+    "Lc_m": 16.0,
+    "Ac_m2": 0.022,
+    "main_orifice": {
+      "tag": "FE-101",
+      "D_m": 0.260,
+      "d_m": 0.192,
+      "tappings": "D D/2"
+    },
+    "balance_orifice": {
+      "tag": "FE-102",
+      "D_m": 0.054,
+      "d_m": 0.028,
+      "tappings": "D D/2"
+    },
+    "throttle_valve": {
+      "tag": "HV-101",
+      "Cv_max": 430.0,
+      "xT": 0.72
+    },
+    "supply_rates_kgs": {
+      "co2": 1.60,
+      "r134a": 2.20,
+      "n2": 1.00,
+      "vent_Cv": 42.0
+    }
+  }
+}
