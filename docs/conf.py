@@ -284,6 +284,8 @@ def _build_ptc10_simulator(app, exception):
 
 
 def setup(app):
+    app.add_css_file("ccp-tokens.css")
     app.add_css_file("custom.css")
+    app.add_css_file("study-ccp.css")
     app.add_js_file("custom.js")
     app.connect("build-finished", _build_ptc10_simulator)

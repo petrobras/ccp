@@ -248,6 +248,11 @@ python -m http.server
 
 After that you can access your local server (<http://0.0.0.0:8000/>) and see the generated docs.
 
+For authoring tutorials, examples, and interactive walkthroughs (MyST `.md` vs.
+`.ipynb` selection, design tokens, interactive SVG figures, collapsible
+derivations, MathJax equation hover tooltips, and live Pyodide cells), follow
+{doc}`documentation_guide` (`docs/documentation_guide.md`).
+
 ## Making new releases
 
 To make a new release we need only to create a tag using git and push to GitHub:
