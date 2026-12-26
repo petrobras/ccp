@@ -111,6 +111,7 @@ maxdepth: 1
 caption: Contributing
 ---
 contributing
+documentation_guide
 ```
 
 ```{toctree}

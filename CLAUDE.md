@@ -145,3 +145,5 @@ gh pr create --repo petrobras/ccp --base main
 ## Documentation Standards
 
 Uses **Numpy docstring style** for all methods and classes. Examples in docstrings are tested automatically and must produce correct output.
+
+When authoring or updating tutorials, examples, or interactive walkthroughs under `docs/`, follow `docs/documentation_guide.md` (MyST `.md` vs. `.ipynb` selection, `ccp-tokens.css` / `study-ccp.css` semantic tokens, interactive figure cards, collapsible `<details class="deriv-drawer">` derivations, full-page MathJax `\class{sym-...}` / `\class{term-...}` hover tooltips, and `ccp-pyodide.js` live Python cells).
