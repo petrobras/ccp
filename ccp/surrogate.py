@@ -29,6 +29,7 @@ from __future__ import annotations
 import numpy as np
 from sklearn.gaussian_process import GaussianProcessRegressor
 from sklearn.gaussian_process.kernels import RBF, ConstantKernel, WhiteKernel
+from threadpoolctl import threadpool_limits
 
 import ccp
 
@@ -138,8 +139,11 @@ class _GPSurrogate:
                 random_state=0,
             )
 
-        gp_psi = _make().fit(Xs, psi)
-        gp_eff = _make().fit(Xs, eff)
+        # Surrogate training sets are small (~50-200 points), where multi-threaded
+        # BLAS synchronization overhead slows down repeated Cholesky factorizations.
+        with threadpool_limits(limits=1, user_api="blas"):
+            gp_psi = _make().fit(Xs, psi)
+            gp_eff = _make().fit(Xs, eff)
 
         env_mach, env_lo, env_hi = _curve_phi_envelopes(impellers)
         p0 = impellers[0].points[0]
