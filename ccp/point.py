@@ -1,7 +1,9 @@
+import math
 import warnings
 from copy import copy
 from functools import wraps
 
+import CoolProp.CoolProp as CP
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -302,9 +304,6 @@ class Point(Serializable):
         # discharge: rebuilding it from head and efficiency is not exact
         self._disch_defined = disch is not None or disch_T is not None
 
-        # dummy state used to avoid copying states
-        self._dummy_state = copy(self.suc)
-
         kwargs_dict = {}
         reasonable_ranges = {
             "eff": (0.3, 1.0),
@@ -458,7 +457,7 @@ class Point(Serializable):
         self.suc = State(
             p=suc.p(), T=suc.T(), fluid=suc.fluid, EOS=suc.EOS, phase=False
         )
-        self._dummy_state = copy(self.suc)
+        self._dummy_state = None
         for k in VAR_NAMES:
             if k not in kwargs_dict:
                 setattr(self, k, None)
@@ -657,6 +656,21 @@ class Point(Serializable):
 
         return converted_point
 
+    @property
+    def _dummy_state(self):
+        state = self.__dict__.get("_dummy_state_obj")
+        if state is None:
+            state = copy(self.suc)
+            self.__dict__["_dummy_state_obj"] = state
+        return state
+
+    @_dummy_state.setter
+    def _dummy_state(self, value):
+        if value is None:
+            self.__dict__.pop("_dummy_state_obj", None)
+        else:
+            self.__dict__["_dummy_state_obj"] = value
+
     def __getstate__(self):
         # plot closures are rebuilt on load; the dummy state is a scratch copy
         # of the suction (one state less to re-flash per pickled point)
@@ -664,17 +678,17 @@ class Point(Serializable):
         final_attributes = {
             k: v
             for k, v in attributes.items()
-            if "plot" not in k and k != "_dummy_state"
+            if "plot" not in k and k not in ("_dummy_state", "_dummy_state_obj")
         }
 
         return final_attributes
 
     def __setstate__(self, state):
+        state.pop("_dummy_state", None)
+        state.pop("_dummy_state_obj", None)
         self.__dict__ = state
         # points pickled by older versions do not have this attribute
         self.__dict__.setdefault("_extrapolated", False)
-        if "_dummy_state" not in state:
-            self._dummy_state = copy(self.suc)
         self._add_point_plot()
 
     def to_dict(self):
@@ -1509,6 +1523,72 @@ def plot_func(self, attr):
     return inner
 
 
+def _state_p_rho(state):
+    """Return (p [Pa], rho [kg/m³]) as floats without Pint allocation."""
+    if isinstance(state, _IdealGasState):
+        return state._p, state._rho
+    if isinstance(state, State):
+        return CP.AbstractState.p(state), CP.AbstractState.rhomass(state)
+    return float(state.p().m), float(state.rho().m)
+
+
+def _state_T_h_s(state):
+    """Return (T [K], h [J/kg], s [J/(kg*K)]) as floats without Pint allocation."""
+    if isinstance(state, _IdealGasState):
+        return state._T, state._h, state._s
+    if isinstance(state, State):
+        return (
+            CP.AbstractState.T(state),
+            CP.AbstractState.hmass(state),
+            CP.AbstractState.smass(state),
+        )
+    return float(state.T().m), float(state.h().m), float(state.s().m)
+
+
+def _state_z(state):
+    """Return compressibility factor z as a float without Pint allocation."""
+    if isinstance(state, _IdealGasState):
+        return state._z
+    if isinstance(state, State):
+        return CP.AbstractState.compressibility_factor(state)
+    return float(state.z().m)
+
+
+def _update_pT_fast(state, p_pa, T_K):
+    """Update ``state`` in place at (p [Pa], T [K]) without Pint overhead."""
+    if isinstance(state, _IdealGasState):
+        state._set_pT(p_pa, T_K)
+        return
+    if isinstance(state, State):
+        try:
+            CP.AbstractState.update(state, CP.PT_INPUTS, p_pa, T_K)
+            return
+        except ValueError:
+            pass
+    state.update(p=Q_(p_pa, "Pa"), T=Q_(T_K, "K"))
+
+
+def _update_ps_fast(state, p_pa, s_val):
+    """Update ``state`` in place at (p [Pa], s [J/(kg*K)]) without Pint overhead."""
+    if isinstance(state, _IdealGasState):
+        state._set_ps(p_pa, s_val)
+        return
+    if isinstance(state, State):
+        if state._solve_T_at_p(p_pa, s_val, "s"):
+            return
+        try:
+            CP.AbstractState.update(state, CP.PSmass_INPUTS, p_pa, s_val)
+            return
+        except ValueError:
+            pass
+    state.update(p=Q_(p_pa, "Pa"), s=Q_(s_val, "joule/(kilogram*kelvin)"))
+
+
+def _head_pol_pvn_float(ps, vs, pd, vd):
+    n = math.log(pd / ps) / math.log(vs / vd)
+    return (n / (n - 1.0)) * (pd * vd - ps * vs)
+
+
 def n_exp(suc, disch):
     r"""Polytropic exponent.
 
@@ -1532,12 +1612,9 @@ def n_exp(suc, disch):
     n_exp : float
         Polytropic exponent.
     """
-    ps = suc.p()
-    vs = 1 / suc.rho()
-    pd = disch.p()
-    vd = 1 / disch.rho()
-
-    return np.log(pd / ps) / np.log(vs / vd)
+    ps, rhos = _state_p_rho(suc)
+    pd, rhod = _state_p_rho(disch)
+    return Q_(math.log(pd / ps) / math.log(rhod / rhos), "dimensionless")
 
 
 def head_pol_pvn(suc, disch):
@@ -1572,15 +1649,9 @@ def head_pol_pvn(suc, disch):
     head_pol_pvn : pint.Quantity
         Polytropic head from the uncorrected :math:`pv^n` closed form (J/kg).
     """
-
-    n = n_exp(suc, disch)
-
-    p2 = disch.p()
-    v2 = 1 / disch.rho()
-    p1 = suc.p()
-    v1 = 1 / suc.rho()
-
-    return (n / (n - 1)) * (p2 * v2 - p1 * v1).to("joule/kilogram")
+    ps, rhos = _state_p_rho(suc)
+    pd, rhod = _state_p_rho(disch)
+    return Q_(_head_pol_pvn_float(ps, 1.0 / rhos, pd, 1.0 / rhod), "joule/kilogram")
 
 
 def eff_pol_pvn(suc, disch):
@@ -1960,48 +2031,51 @@ def head_reference(suc, disch, num_steps=100):
         Reference efficiency as described by :cite:`huntington1985` (dimensionless).
     """
 
+    p_s, rho_s = _state_p_rho(suc)
+    T_s, h_s, _ = _state_T_h_s(suc)
+    v_s = 1.0 / rho_s
+    p_d = _state_p_rho(disch)[0]
+    T_d = _state_T_h_s(disch)[0]
+
+    rc = (p_d / p_s) ** (1.0 / num_steps)
+    p_intervals = [p_s]
+    p = p_s
+    for _ in range(num_steps):
+        p *= rc
+        p_intervals.append(p)
+
+    s1 = copy(suc)
+    ref_H = [0.0]
+
     def calc_step_discharge_temp(T1, p1, p0, h0, v0, e):
-        s1 = State(p=p1, T=T1, fluid=suc.fluid, EOS=suc.EOS, phase=suc.phase)
-        h1 = s1.h()
+        _update_pT_fast(s1, p1, float(T1))
+        v1 = 1.0 / _state_p_rho(s1)[1]
+        h1 = _state_T_h_s(s1)[1]
+        return e * (h1 - h0) - 0.5 * (v0 + v1) * (p1 - p0)
 
-        vm = (v0 + s1.v()) / 2
-        delta_p = Q_(p1 - p0, "Pa")
-        H0 = vm * delta_p
-        H1 = e * (h1 - h0)
-
-        return (H1 - H0).magnitude
-
-    def calc_eff(e, suc, disch):
-        rc = (disch.p().m / suc.p().m) ** (1 / num_steps)
-        p_intervals = [suc.p().m]
-        p = suc.p().m
-        for i in range(num_steps):
-            next_p = p * rc
-            p = next_p
-            p_intervals.append(p)
-
-        T0 = suc.T().magnitude
-
-        global _ref_H
-
-        _ref_H = 0
+    def calc_eff(e):
+        T0 = T_s
+        v0 = v_s
+        h0 = h_s
+        total_H = 0.0
 
         # TODO implement p_intervals considering pressure ratio
         for p0, p1 in zip(p_intervals[:-1], p_intervals[1:]):
-            s0 = State(p=p0, T=T0, fluid=suc.fluid, EOS=suc.EOS, phase=suc.phase)
-            T1 = newton(
-                calc_step_discharge_temp, (T0 + 1e-3), args=(p1, p0, s0.h(), s0.v(), e)
+            T1 = float(
+                newton(calc_step_discharge_temp, (T0 + 1e-3), args=(p1, p0, h0, v0, e))
             )
-            s1 = State(p=p1, T=T1, fluid=suc.fluid, EOS=suc.EOS, phase=suc.phase)
-            _ref_H += head_pol_pvn(s0, s1)
+            _update_pT_fast(s1, p1, T1)
+            v1 = 1.0 / _state_p_rho(s1)[1]
+            h1 = _state_T_h_s(s1)[1]
+            total_H += _head_pol_pvn_float(p0, v0, p1, v1)
+            T0, v0, h0 = T1, v1, h1
 
-            T0 = T1
+        ref_H[0] = total_H
+        return T_d - T0
 
-        return disch.T().magnitude - T1
+    _ref_eff = newton(calc_eff, 0.8)
 
-    _ref_eff = newton(calc_eff, 0.8, args=(suc, disch))
-
-    return _ref_H, _ref_eff
+    return Q_(ref_H[0], "joule/kilogram"), _ref_eff
 
 
 _ref_H_2017 = 0
@@ -2045,56 +2119,59 @@ def head_reference_2017(suc, disch, num_steps=100):
     eff_reference : float
         Reference efficiency as described by :cite:`huntington2017` (dimensionless).
     """
-    R = suc.gas_constant() / suc.molar_mass()
-    rc = (disch.p().m / suc.p().m) ** (1 / num_steps)
-    p_intervals = [suc.p().m]
-    p = suc.p().m
-    for i in range(num_steps):
-        next_p = p * rc
-        p = next_p
+    R = (suc.gas_constant() / suc.molar_mass()).to("joule/(kilogram*kelvin)").m
+    p_s, rho_s = _state_p_rho(suc)
+    _, _, s_s = _state_T_h_s(suc)
+    z_s = _state_z(suc)
+    v_s = 1.0 / rho_s
+    p_d = _state_p_rho(disch)[0]
+    T_d = _state_T_h_s(disch)[0]
+
+    rc = (p_d / p_s) ** (1.0 / num_steps)
+    p_intervals = [p_s]
+    p = p_s
+    for _ in range(num_steps):
+        p *= rc
         p_intervals.append(p)
 
-    state1 = ccp.State(
-        p=suc.p(), s=suc.s(), fluid=suc.fluid, EOS=suc.EOS, phase=suc.phase
-    )
+    state1 = copy(suc)
+    ref_H = [0.0]
 
-    def calc_step_discharge_z(s1, s0, p1, p0, z0, R, e):
-        state1.update(p=p1, s=s1)
-        z1 = state1.z()
-        a = (z0 * (p1 / p0) - z1) / ((p1 / p0) - 1)
-        b = (z1 - z0) / ((p1 / p0) - 1)
+    def calc_step_discharge_z(s1, s0, p1, p0, z0, e):
+        _update_ps_fast(state1, p1, float(s1))
+        z1 = _state_z(state1)
+        pr = p1 / p0
+        denom = pr - 1.0
+        a = (z0 * pr - z1) / denom
+        b = (z1 - z0) / denom
+        s1_actual = _state_T_h_s(state1)[2]
+        return (R * ((1.0 - e) / e)) * (a * math.log(pr) + b * denom) - (s1_actual - s0)
 
-        return (
-            (R * ((1 - e) / e)) * (a * np.log(p1 / p0) + b * ((p1 / p0) - 1))
-            - (state1.s() - Q_(s0, state1.s().units))
-        ).magnitude
-
-    def calc_eff(e, suc, disch, p_intervals):
-        global _ref_H_2017
-        _ref_H_2017 = 0
-        s0 = suc.s().magnitude
+    def calc_eff(e):
+        s0 = s_s
+        z0 = z_s
+        v0 = v_s
+        T1 = T_d
+        total_H = 0.0
 
         for p0, p1 in zip(p_intervals[:-1], p_intervals[1:]):
-            state0 = ccp.State(
-                p=p0, s=s0, fluid=suc.fluid, EOS=suc.EOS, phase=suc.phase
+            s1 = float(
+                newton(calc_step_discharge_z, (s0 + 1e-8), args=(s0, p1, p0, z0, e))
             )
-            z0 = state0.z()
+            _update_ps_fast(state1, p1, s1)
+            z1 = _state_z(state1)
+            v1 = 1.0 / _state_p_rho(state1)[1]
+            total_H += _head_pol_pvn_float(p0, v0, p1, v1)
+            s0, z0, v0 = s1, z1, v1
+            T1 = _state_T_h_s(state1)[0]
 
-            s1 = newton(calc_step_discharge_z, (s0 + 1e-8), args=(s0, p1, p0, z0, R, e))
-            state1 = ccp.State(
-                p=p1, s=s1, fluid=suc.fluid, EOS=suc.EOS, phase=suc.phase
-            )
-            _ref_H_2017 += head_pol_pvn(state0, state1)
+        ref_H[0] = total_H
+        return T_d - T1
 
-            s0 = s1
-            T1 = state1.T().magnitude
+    eff0 = float(ccp.point.eff_pol_huntington(suc, disch).m)
+    _ref_eff = newton(calc_eff, eff0)
 
-        return disch.T().magnitude - T1
-
-    eff0 = ccp.point.eff_pol_huntington(suc, disch)
-    _ref_eff = newton(calc_eff, eff0, args=(suc, disch, p_intervals))
-
-    return _ref_H_2017, _ref_eff
+    return Q_(ref_H[0], "joule/kilogram"), _ref_eff
 
 
 def f_sandberg_colby(suc, disch):
@@ -2160,9 +2237,9 @@ def head_pol_sandberg_colby(suc, disch, disch_s=None):
     head_pol_sandberg_colby : pint.Quantity
        Polytropic head as described in :cite:`asmePTC10_2022` (J/kg).
     """
-    Tm = (suc.T() + disch.T()) / 2
-    h = (disch.h() - suc.h()) - Tm * (disch.s() - suc.s())
-    return h
+    Ts, hs, ss = _state_T_h_s(suc)
+    Td, hd, sd = _state_T_h_s(disch)
+    return Q_((hd - hs) - 0.5 * (Ts + Td) * (sd - ss), "joule/kilogram")
 
 
 def eff_pol_sandberg_colby_multistep(suc, disch, disch_s=None):
@@ -2299,10 +2376,11 @@ def eff_pol_sandberg_colby(suc, disch, disch_s=None):
     eff_pol_sandberg_colby: pint.Quantity
         Sandberg-Colby polytropic efficiency (dimensionless).
     """
-    wp = head_pol_sandberg_colby(suc, disch)
-    dh = disch.h() - suc.h()
-
-    return (wp / dh).to("dimensionless")
+    Ts, hs, ss = _state_T_h_s(suc)
+    Td, hd, sd = _state_T_h_s(disch)
+    dh = hd - hs
+    wp = dh - 0.5 * (Ts + Td) * (sd - ss)
+    return Q_(wp / dh, "dimensionless")
 
 
 def eff_pol_sandberg_colby_f(suc, disch, disch_s=None):
@@ -2842,12 +2920,22 @@ def _solve_T_at_p_for_eff_from(
     The first solver step is a Newton step with the slope
     ``d(eff)/dT = -1/(T - T_s)`` of the ideal-gas polytropic efficiency.
     """
-    T_s = suc.T().magnitude
+    p_d = float(p_d_q.magnitude)
+    T_s, h_s, s_s = _state_T_h_s(suc)
     T0 = max(T0, T_lo * (1.0 + 1e-6))
 
-    def residual(T):
-        disch.update(p=p_d_q, T=Q_(T, "kelvin"))
-        return _magnitude(eff_calc_func(suc, disch, scratch), "dimensionless") - eff
+    if eff_calc_func is eff_pol_sandberg_colby:
+
+        def residual(T):
+            _update_pT_fast(disch, p_d, float(T))
+            Td, hd, sd = _state_T_h_s(disch)
+            dh = hd - h_s
+            return (dh - 0.5 * (T_s + Td) * (sd - s_s)) / dh - eff
+    else:
+
+        def residual(T):
+            _update_pT_fast(disch, p_d, float(T))
+            return _magnitude(eff_calc_func(suc, disch, scratch), "dimensionless") - eff
 
     T0, r0 = _seed(residual, T0, T_lo * 1.05)
     T1 = _newton_step(T0, T0 + r0 * (T0 - T_s), lo=T_lo * (1.0 + 1e-6))
@@ -2861,7 +2949,7 @@ def _solve_T_at_p_for_eff_from(
         f0=r0,
         name=name,
     )
-    disch.update(p=p_d_q, T=Q_(T, "kelvin"))
+    _update_pT_fast(disch, p_d, float(T))
     return T
 
 
