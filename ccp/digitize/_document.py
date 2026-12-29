@@ -2,6 +2,7 @@
 
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -590,18 +591,20 @@ def read_legend(img, box, rects, offset, s):
     ox, oy = offset
     readings = []
     up = 1.0 if s >= 1.5 else 2.0
+    variants = (
+        dict(scale=up),
+        dict(scale=up, blur=1.0),
+        dict(scale=1.5 * up, binarize=160),
+    )
     for r in sorted(rects, key=lambda r: -(r.width * r.height)):
         crop = img[oy + r.y0 : oy + r.y1, ox + r.x0 : ox + r.x1]
-        found = []
-        for kw in (
-            dict(scale=up),
-            dict(scale=up, blur=1.0),
-            dict(scale=1.5 * up, binarize=160),
-        ):
+
+        def _ocr_variant(kw):
             text = pytesseract.image_to_string(_prepare(crop, **kw), config="--psm 6")
-            speeds = [float(m.group(2)) for m in _SPEED.finditer(text)]
-            if speeds:
-                found.append(speeds)
+            return [float(m.group(2)) for m in _SPEED.finditer(text)]
+
+        with ThreadPoolExecutor(max_workers=len(variants)) as pool:
+            found = [sp for sp in pool.map(_ocr_variant, variants) if sp]
         if found:
             readings += found
             break
@@ -752,20 +755,28 @@ def digitize_plot(img, box, page_no, index, dpi, n_points=40):
     s = dpi / 300
     dark = dark_mask(img)
     plot = DigitizedPlot(page=page_no, index=index, box=box.as_tuple(), dpi=dpi)
-    plot.y_title = read_y_title(img, box, s).strip()
-    plot.x_title = read_x_title(img, box, s).strip()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        fy = pool.submit(read_y_title, img, box, s)
+        fx = pool.submit(read_x_title, img, box, s)
+        plot.y_title = fy.result().strip()
+        plot.x_title = fx.result().strip()
     plot.param, plot.units = classify_y_title(plot.y_title)
     plot.flow_units, _ = classify_x_title(plot.x_title)
     if plot.param is None:
         plot.warnings.append("y-axis title not recognized")
         return plot
-    xcal = calibrate_axis(img, dark, box, "x", s)
-    ycal = calibrate_axis(img, dark, box, "y", s)
-    if xcal is None or ycal is None:
-        plot.warnings.append(
-            f"axis calibration failed (x: {xcal is not None}, y: {ycal is not None})"
-        )
-        return plot
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        fxcal = pool.submit(calibrate_axis, img, dark, box, "x", s)
+        fycal = pool.submit(calibrate_axis, img, dark, box, "y", s)
+        ftboxes = pool.submit(text_boxes, img, box, s)
+        xcal = fxcal.result()
+        ycal = fycal.result()
+        if xcal is None or ycal is None:
+            plot.warnings.append(
+                f"axis calibration failed (x: {xcal is not None}, y: {ycal is not None})"
+            )
+            return plot
+        regions, legend = ftboxes.result()
     plot.x_ticks, plot.y_ticks = xcal.ticks, ycal.ticks
     plot.x_axis = {"offset": xcal.offset, "slope": xcal.slope}
     plot.y_axis = {"offset": ycal.offset, "slope": ycal.slope}
@@ -778,7 +789,6 @@ def digitize_plot(img, box, page_no, index, dpi, n_points=40):
     # legend first: its speed count guides the curve selection
     from ._curves import clean_mask
 
-    regions, legend = text_boxes(img, box, s)
     _, offset, rects = clean_mask(img, box, s)
     if legend is not None:
         ox, oy = offset

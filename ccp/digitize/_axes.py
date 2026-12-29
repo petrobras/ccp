@@ -2,6 +2,8 @@
 
 import itertools
 import re
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -222,12 +224,18 @@ def ocr_blobs(gray_img, blobs, pad=12):
     row_h = hmax + 2 * pad
     variants = [dict(scale=2.0, blur=1.0), dict(scale=3.0, binarize=160)]
     texts = [[] for _ in blobs]
-    for kw in variants:
+
+    def _run_variant(kw):
         read = [""] * len(blobs)
         for w in ocr_words(sheet, psm=6, whitelist="0123456789.-", **kw):
             i = int(w.cy // row_h)
             if 0 <= i < len(blobs):
                 read[i] += w.text
+        return read
+
+    with ThreadPoolExecutor(max_workers=len(variants)) as pool:
+        variant_reads = list(pool.map(_run_variant, variants))
+    for read in variant_reads:
         for i, t in enumerate(read):
             if t and t not in texts[i]:
                 texts[i].append(t)
@@ -235,6 +243,7 @@ def ocr_blobs(gray_img, blobs, pad=12):
 
 
 _RAW_CACHE = {}
+_RAW_CACHE_LOCK = threading.Lock()
 
 
 def _tick_points(img, box, axis, s, band_gap=16):
@@ -250,11 +259,12 @@ def _tick_points(img, box, axis, s, band_gap=16):
 
 def _raw_ticks(img, box, axis, s, band_gap=16):
     """[(blob, readings, pixel position)] for the labels of one axis (cached)."""
-    key = (id(img), box, axis, s, band_gap)
-    if key in _RAW_CACHE:
-        return _RAW_CACHE[key]
-    if len(_RAW_CACHE) > 16:
-        _RAW_CACHE.clear()
+    cache_key = (id(img), box, axis, s, band_gap)
+    with _RAW_CACHE_LOCK:
+        if cache_key in _RAW_CACHE:
+            return _RAW_CACHE[cache_key]
+        if len(_RAW_CACHE) > 16:
+            _RAW_CACHE.clear()
     from ._image import dark_mask, gray
 
     if axis == "x":
@@ -302,17 +312,21 @@ def _raw_ticks(img, box, axis, s, band_gap=16):
     # keep the blobs on the most populated alignment, dropping stray glyphs
     # from the other axis or the titles
     if blobs:
-        key = (lambda b: b[1]) if axis == "x" else (lambda b: b[2])
+        align_key = (lambda b: b[1]) if axis == "x" else (lambda b: b[2])
         tol = (12 if axis == "x" else 20) * s
-        ref = max(blobs, key=lambda b: sum(abs(key(o) - key(b)) <= tol for o in blobs))
-        blobs = [b for b in blobs if abs(key(b) - key(ref)) <= tol]
+        ref = max(
+            blobs,
+            key=lambda b: sum(abs(align_key(o) - align_key(b)) <= tol for o in blobs),
+        )
+        blobs = [b for b in blobs if abs(align_key(b) - align_key(ref)) <= tol]
     g = np.clip(gray(crop), 0, 255).astype(np.uint8)
     texts = ocr_blobs(g, blobs)
     out = []
     for b, reads in zip(blobs, texts):
         pos = x0 + (b[0] + b[2]) / 2 if axis == "x" else y0 + (b[1] + b[3]) / 2
         out.append((b, reads, pos))
-    _RAW_CACHE[key] = out
+    with _RAW_CACHE_LOCK:
+        _RAW_CACHE[cache_key] = out
     return out
 
 

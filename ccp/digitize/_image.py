@@ -46,7 +46,11 @@ def render_page(page, dpi=300):
 
 
 def gray(img):
-    return img.astype(np.int16).mean(axis=2)
+    r, g, b = img[..., 0], img[..., 1], img[..., 2]
+    s = r.astype(np.uint16)
+    s += g
+    s += b
+    return s / 3.0
 
 
 def red_mask(img):
@@ -57,13 +61,21 @@ def red_mask(img):
 
 def colored_mask(img, min_chroma=60):
     """Any strongly coloured pixel (not gray/black/white)."""
-    i = img.astype(np.int16)
-    return (i.max(axis=2) - i.min(axis=2)) > min_chroma
+    r, g, b = img[..., 0], img[..., 1], img[..., 2]
+    hi = np.maximum(np.maximum(r, g), b)
+    lo = np.minimum(np.minimum(r, g), b)
+    return (hi - lo) > min_chroma
 
 
 def dark_mask(img, threshold=140):
     """Dark, uncoloured pixels: curves, text, frames and grid."""
-    return (gray(img) < threshold) & ~colored_mask(img)
+    r, g, b = img[..., 0], img[..., 1], img[..., 2]
+    hi = np.maximum(np.maximum(r, g), b)
+    lo = np.minimum(np.minimum(r, g), b)
+    s = r.astype(np.uint16)
+    s += g
+    s += b
+    return (s < 3 * threshold) & ((hi - lo) <= 60)
 
 
 def _runs(line):
