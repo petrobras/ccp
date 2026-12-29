@@ -20,6 +20,10 @@ from .config.units import check_units
 from .roots import solve_monotone
 
 
+_DEFAULT_PHASE_CACHE = {}
+_DEFAULT_PHASE_CACHE_MAX = 4096
+
+
 class State(CP.AbstractState):
     """A thermodynamic state.
 
@@ -243,9 +247,39 @@ class State(CP.AbstractState):
 
         if phase:
             self.specify_phase(self._phase_dict[phase])
-        self.update(**self.setup_args)
-        if default_phase:
-            self._impose_default_phase(default_phase)
+        if (
+            default_phase
+            and p is not None
+            and T is not None
+            and h is None
+            and s is None
+            and rho is None
+        ):
+            cache_key = (
+                default_phase,
+                self.EOS,
+                tuple(self.fluid.items()),
+                float(p.magnitude),
+                float(T.magnitude),
+            )
+            cached_impose = _DEFAULT_PHASE_CACHE.get(cache_key)
+            if cached_impose is True:
+                self.specify_phase(self._phase_dict[default_phase])
+                self.update(**self.setup_args)
+                self.phase = default_phase
+                self._phase_auto = True
+            elif cached_impose is False:
+                self.update(**self.setup_args)
+            else:
+                self.update(**self.setup_args)
+                self._impose_default_phase(default_phase)
+                if len(_DEFAULT_PHASE_CACHE) >= _DEFAULT_PHASE_CACHE_MAX:
+                    _DEFAULT_PHASE_CACHE.clear()
+                _DEFAULT_PHASE_CACHE[cache_key] = self.phase == default_phase
+        else:
+            self.update(**self.setup_args)
+            if default_phase:
+                self._impose_default_phase(default_phase)
 
     def _impose_default_phase(self, phase):
         """Impose ``phase`` if it reproduces the state resolved without it.
@@ -1948,6 +1982,35 @@ class _IdealGasState(State):
             )
         return p, T
 
+    def _set_pT(self, p_new, T_new):
+        """Fast in-place (p, T) update in SI floats (Pa, K) without Pint overhead."""
+        if not (
+            math.isfinite(p_new)
+            and p_new > 0.0
+            and math.isfinite(T_new)
+            and T_new > 0.0
+        ):
+            raise ValueError(f"invalid input p={p_new}, T={T_new}")
+        cp_new, h_new, s0_new = self._ideal_part(T_new)
+        rho_new = p_new / (self._R * T_new)
+        if not (0.0 < p_new < math.inf and 0.0 < rho_new < math.inf):
+            raise ValueError(f"out of range: p={p_new} Pa, T={T_new} K")
+        k = cp_new / (cp_new - self._R)
+        self._p, self._T, self._rho = p_new, T_new, rho_new
+        self._h, self._s = h_new, s0_new - self._R * math.log(p_new / _P_REF)
+        self._cp, self._cv = cp_new, cp_new - self._R
+        self._speed_sound = math.sqrt(k * self._R * T_new)
+        self._dpdv_s = -k * p_new * rho_new
+        self._dTdp_s = self._R * T_new / (cp_new * p_new)
+
+    def _set_ps(self, p_new, s_new):
+        """Fast in-place (p, s) update in SI floats (Pa, J/(kg*K))."""
+        if not (math.isfinite(p_new) and p_new > 0.0 and math.isfinite(s_new)):
+            raise ValueError(f"invalid input p={p_new}, s={s_new}")
+        s_p = s_new + self._R * math.log(p_new / _P_REF)
+        T_new = self._solve_T(lambda T: self._ideal_part(T)[2] - s_p)
+        self._set_pT(p_new, T_new)
+
     @check_units
     def update(self, p=None, T=None, rho=None, h=None, s=None, phase=None, **kwargs):
         """Update the state. See :meth:`State.update`.
@@ -1967,22 +2030,12 @@ class _IdealGasState(State):
                 if not (math.isfinite(v) and (k in ("h", "s") or v > 0.0)):
                     raise ValueError(f"invalid input {k}={v}")
             p_new, T_new = self._flash(**given)
-            cp_new, h_new, s0_new = self._ideal_part(T_new)
-            rho_new = p_new / (self._R * T_new)
-            if not (0.0 < p_new < math.inf and 0.0 < rho_new < math.inf):
-                raise ValueError(f"out of range: p={p_new} Pa, T={T_new} K")
+            self._set_pT(p_new, T_new)
         except (ValueError, OverflowError) as exc:
             raise ValueError(
                 f"Could not define state with ccp.State(**{given}, "
                 f"fluid={self.fluid}, EOS={self.EOS!r}): {exc}"
             ) from exc
-        k = cp_new / (cp_new - self._R)
-        self._p, self._T, self._rho = p_new, T_new, rho_new
-        self._h, self._s = h_new, s0_new - self._R * math.log(p_new / _P_REF)
-        self._cp, self._cv = cp_new, cp_new - self._R
-        self._speed_sound = math.sqrt(k * self._R * T_new)
-        self._dpdv_s = -k * p_new * rho_new
-        self._dTdp_s = self._R * T_new / (cp_new * p_new)
 
     def viscosity(self, units=None):
         """Dilute-gas viscosity at the state temperature (pascal second).
