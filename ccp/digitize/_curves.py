@@ -65,9 +65,16 @@ def clean_mask(img, box, s, threshold=150, blank=()):
     ``blank`` holds extra page-frame rectangles to erase (text boxes found by
     OCR).
     """
-    from ._image import dark_mask, frame_thickness
+    from ._image import dark_mask
 
-    t = max(int(round(3 * s)), frame_thickness(dark_mask(img, 190), box) + 1)
+    mid_y = (box.y0 + box.y1) // 2
+    col = dark_mask(img[mid_y : mid_y + 1, box.x0 : box.x0 + 15], 190)[0]
+    thick = 0
+    for v in col:
+        if not v:
+            break
+        thick += 1
+    t = max(int(round(3 * s)), max(thick, 1) + 1)
     sub = img[box.y0 + t : box.y1 - t + 1, box.x0 + t : box.x1 - t + 1]
     g = gray(sub)
     mask = (g < threshold) & ~colored_mask(sub, min_chroma=60)
