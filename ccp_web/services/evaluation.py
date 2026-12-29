@@ -427,15 +427,15 @@ def performance_figures(evaluation, df_valid, state, cluster, similarity):
     flow_units = plot_flow_units(state)
     idx = pd.to_numeric(df.index.astype("int64"))
     timescale = (idx - idx.min()) / max(idx.max() - idx.min(), 1)
-    flow = df["flow_v"].apply(lambda v: Q_(v, "m³/s").to(flow_units).m)
+    flow = Q_(df["flow_v"].to_numpy(dtype=float), "m³/s").to(flow_units).m
     values = {
-        "head": df["head"].apply(lambda v: Q_(v, "J/kg").to(PLOT_HEAD_UNITS).m),
-        "power": df["power"].apply(lambda v: Q_(v, "W").to(PLOT_POWER_UNITS).m),
-        "eff": df["eff"],
+        "head": Q_(df["head"].to_numpy(dtype=float), "J/kg").to(PLOT_HEAD_UNITS).m,
+        "power": Q_(df["power"].to_numpy(dtype=float), "W").to(PLOT_POWER_UNITS).m,
+        "eff": df["eff"].to_numpy(dtype=float),
     }
     if "p_disch" in df:
-        values["disch_p"] = df["p_disch"].apply(
-            lambda v: Q_(v, "bar").to(PLOT_P_UNITS).m
+        values["disch_p"] = (
+            Q_(df["p_disch"].to_numpy(dtype=float), "bar").to(PLOT_P_UNITS).m
         )
     speed = Q_(df["speed"].median(), state.get("speed_unit") or "rpm")
     n_ticks = min(5, len(df))
