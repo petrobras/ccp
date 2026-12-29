@@ -728,6 +728,8 @@ class Impeller(Serializable):
             Point in the performance map.
         """
         data = self._curve_data(speed)
+        if "curve" in data:
+            return data["curve"]
         extrapolated = data["extrapolated"]
         if data["points"] is not None:
             # fan-law extrapolation: the points were built by _curve_data
@@ -756,7 +758,9 @@ class Impeller(Serializable):
                 for i in range(len(data["flow_v"]))
             ]
 
-        return Curve(points, extrapolated)
+        curve = Curve(points, extrapolated)
+        data["curve"] = curve
+        return curve
 
     @classmethod
     def convert_from(

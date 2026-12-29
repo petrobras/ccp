@@ -3,7 +3,6 @@ import csv
 import numpy as np
 from scipy.interpolate import interp1d
 import plotly.graph_objects as go
-import pandas as pd
 
 from ccp import Q_, ureg, Point
 from ccp.data_io.serializers import Serializable
@@ -147,92 +146,47 @@ class PlotFunction:
             **plot_kws,
         )
 
-        if attr == "head" or attr == "eff":
-            data_similarity = {
-                "volume_ratio_ratio": [
-                    p.volume_ratio_ratio.m for p in curve_state_object.points
-                ],
-                "phi_ratio": [p.phi_ratio.m for p in curve_state_object.points],
-                "mach": [p.mach.m for p in curve_state_object.points],
-                "reynolds": [p.reynolds.m for p in curve_state_object.points],
-                "volume_ratio_limits": [
+        similarity_rows = None
+        if similarity and (attr == "head" or attr == "eff"):
+            similarity_rows = []
+            for p in curve_state_object.points:
+                vr = p.volume_ratio_ratio.m
+                pr = p.phi_ratio.m
+                ml = p.mach_limits(mmsp=p.mach - p.mach_diff)
+                rl = p.reynolds_limits(remsp=p.reynolds / p.reynolds_ratio)
+                similarity_rows.append(
                     [
-                        0.95,
-                        1.05,
-                        (
-                            True
-                            if p.volume_ratio_ratio > 0.95
-                            and p.volume_ratio_ratio < 1.05
-                            else False
-                        ),
+                        vr,
+                        pr,
+                        p.mach.m,
+                        p.reynolds.m,
+                        [0.95, 1.05, 0.95 < vr < 1.05],
+                        [0.96, 1.04, 0.96 < pr < 1.04],
+                        [ml["lower"], ml["upper"], ml["within_limits"]],
+                        [rl["lower"], rl["upper"], rl["within_limits"]],
                     ]
-                    for p in curve_state_object.points
-                ],
-                "phi_ratio_limits": [
-                    [
-                        0.96,
-                        1.04,
-                        True if p.phi_ratio > 0.96 and p.phi_ratio < 1.04 else False,
-                    ]
-                    for p in curve_state_object.points
-                ],
-                "mach_limits": [
-                    [l["lower"], l["upper"], l["within_limits"]]
-                    for l in [
-                        p.mach_limits(mmsp=p.mach - p.mach_diff)
-                        for p in curve_state_object.points
-                    ]
-                ],
-                "reynolds_limits": [
-                    [l["lower"], l["upper"], l["within_limits"]]
-                    for l in [
-                        p.reynolds_limits(remsp=p.reynolds / p.reynolds_ratio)
-                        for p in curve_state_object.points
-                    ]
-                ],
-            }
-            df_similarity = pd.DataFrame(data_similarity)
+                )
 
         if show_points or similarity:
             hovertemplate = None
             customdata = None
             hoverlabel = None
             color_marker = color
-            line = None
-            hoverlabel = None
             size = None
             line = dict(color=color, width=1)
+            space_str = "&nbsp;"
 
             for i in range(len(curve_state_object.points)):
                 symbol = "circle"
-                if similarity and (attr == "head" or attr == "eff"):
-                    customdata = (
-                        df_similarity[
-                            [
-                                "volume_ratio_ratio",
-                                "phi_ratio",
-                                "mach",
-                                "reynolds",
-                                "volume_ratio_limits",
-                                "phi_ratio_limits",
-                                "mach_limits",
-                                "reynolds_limits",
-                            ]
-                        ]
-                        .iloc[i]
-                        .values.tolist()
-                    )
+                if similarity_rows is not None:
+                    customdata = similarity_rows[i]
                     color_marker = [
-                        (
-                            "#7EE38D"
-                            if np.all([customdata[i][2] for i in range(4, 8)]) == True
-                            else "#FC9FB0"
-                        )
+                        "#7EE38D"
+                        if all(customdata[j][2] for j in range(4, 8))
+                        else "#FC9FB0"
                     ]
                     size = 8
                     hoverlabel = dict(namelength=-1, font=dict(family="monospace"))
-                    # Using non-breaking spaces for alignment, same as plot_mach
-                    space_str = "&nbsp;"
                     # Validation icons: green check or red X
                     volume_icon = "✓" if customdata[4][2] else "✗"
                     phi_icon = "✓" if customdata[5][2] else "✗"
@@ -262,8 +216,8 @@ class PlotFunction:
                         hoverlabel=hoverlabel,
                     )
                 )
-                if similarity:
-                    fig.update_layout(hovermode="closest", hoverdistance=10)
+            if similarity:
+                fig.update_layout(hovermode="closest", hoverdistance=10)
 
         fig.update_layout(
             xaxis=dict(title=f"Volume Flow ({x_units:~H})"),
