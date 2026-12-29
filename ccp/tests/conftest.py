@@ -1,6 +1,13 @@
-import pytest
+import os
 
-import ccp
+# Avoid OpenBLAS/OMP thread oversubscription across pytest-xdist workers and
+# small-matrix scikit-learn/PyMC operations.
+for _var in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_var, "1")
+
+import pytest  # noqa: E402
+
+import ccp  # noqa: E402
 
 # Modules dominated by full compressor calculations (Impeller.convert_from,
 # Evaluation, Streamlit AppTest) where single tests take minutes. They are
@@ -18,6 +25,18 @@ def pytest_collection_modifyitems(items):
     for item in items:
         if item.path.name in SLOW_TEST_FILES:
             item.add_marker(pytest.mark.slow)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def limit_blas_threads():
+    """Keep BLAS single-threaded inside pytest workers to prevent contention."""
+    try:
+        from threadpoolctl import threadpool_limits
+    except ImportError:
+        yield
+        return
+    with threadpool_limits(limits=1, user_api="blas"):
+        yield
 
 
 @pytest.fixture(autouse=True)
