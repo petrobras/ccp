@@ -11,6 +11,8 @@ from pathlib import Path
 import pytest
 
 os.environ.setdefault("CCP_PARALLEL", "0")
+for _var in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_var, "1")
 
 import ccp  # noqa: E402
 
@@ -54,6 +56,18 @@ def web(client, user, settings):
     settings.ALLOWED_HOSTS = ["testserver"]
     client.force_login(user)
     return client
+
+
+@pytest.fixture(scope="session", autouse=True)
+def limit_blas_threads():
+    """Keep BLAS single-threaded inside pytest workers to prevent contention."""
+    try:
+        from threadpoolctl import threadpool_limits
+    except ImportError:
+        yield
+        return
+    with threadpool_limits(limits=1, user_api="blas"):
+        yield
 
 
 @pytest.fixture(autouse=True)

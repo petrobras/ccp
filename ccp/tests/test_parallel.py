@@ -228,13 +228,13 @@ def test_await_pool_ready_tolerates_transient_worker_death():
     # start, not a missing guard.
     pool = _ChurningPool([_Worker(pid=1, exitcode=1), _Worker(pid=2, exitcode=None)])
     with pytest.raises(RuntimeError, match="CCP_POOL_START_TIMEOUT"):
-        _await_pool_ready(pool, processes=1, timeout=0.6)
+        _await_pool_ready(pool, processes=1, timeout=0.05)
 
 
 def test_await_pool_ready_times_out():
     pool = _ChurningPool([_Worker(pid=1, exitcode=None)])
     with pytest.raises(RuntimeError, match="CCP_POOL_START_TIMEOUT"):
-        _await_pool_ready(pool, processes=4, timeout=0.6)
+        _await_pool_ready(pool, processes=4, timeout=0.05)
 
 
 def test_await_pool_ready_returns_when_worker_responds():

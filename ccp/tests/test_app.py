@@ -225,64 +225,6 @@ class TestCurvesConversion:
 
 
 # ---------------------------------------------------------------------------
-# Online Monitoring - Load Curves
-# ---------------------------------------------------------------------------
-
-
-class TestOnlineMonitoring:
-    page_path = os.path.join(PAGES_DIR, "4_performance_evaluation.py")
-    example_path = os.path.join(APP_DIR, "example_evaluation_pi.ccp")
-
-    @pytest.fixture(autouse=True)
-    def _enable_testing_mode(self):
-        """The online monitoring page requires TESTING_MODE (checked via sys.argv)
-        to bypass the pandaspi dependency."""
-        import sys
-
-        marker = "testing=True"
-        if marker not in sys.argv:
-            sys.argv.append(marker)
-        yield
-        if marker in sys.argv:
-            sys.argv.remove(marker)
-
-    def test_page_loads_without_error(self):
-        at = AppTest.from_file(self.page_path, default_timeout=TIMEOUT)
-        at.run(timeout=TIMEOUT)
-        assert not at.exception
-
-    def test_load_curves_with_example_file(self):
-        session_data, csv_files, toml_files = load_ccp_file(self.example_path)
-
-        at = AppTest.from_file(self.page_path, default_timeout=TIMEOUT)
-        populate_session_state(at, session_data)
-
-        # Populate CSV files per case based on filename pattern
-        for name, content in csv_files.items():
-            if "curves_file_" in name:
-                parts = name.replace(".csv", "").split("_")
-                file_num = parts[2]
-                case = parts[-1]
-                at.session_state[f"curves_file_{file_num}_case_{case}"] = {
-                    "name": name,
-                    "content": content,
-                }
-
-        at.run(timeout=TIMEOUT)
-        assert not at.exception
-
-        # Click "Load Curves for Case A"
-        load_buttons = [b for b in at.button if b.label == "Load Curves for Case A"]
-        assert load_buttons, "Load Curves for Case A button not found"
-        load_buttons[0].click().run(timeout=TIMEOUT)
-        assert not at.exception
-
-        impeller_a = at.session_state["impeller_case_A"]
-        assert impeller_a is not None, "impeller_case_A not created"
-        assert len(impeller_a.points) > 0
-
-
-# ---------------------------------------------------------------------------
 # Performance Evaluation
 # ---------------------------------------------------------------------------
 
@@ -314,15 +256,25 @@ class TestPerformanceEvaluation:
 
         at = AppTest.from_file(self.page_path, default_timeout=TIMEOUT)
         populate_session_state(at, session_data)
+        # Skip TESTING_MODE auto-load of the saved hist_evaluation zip so this
+        # test exercises loading Case A curves directly from the CSV files.
+        at.session_state["test_file_loaded_eval"] = True
 
-        # Populate CSV files per case based on filename pattern
+        # Populate CSV files per case using the same legacy-name restoration as
+        # load_ccp_file so "Load Curves for Case A" builds the impeller from CSVs.
         for name, content in csv_files.items():
             if "curves_file_" in name:
                 parts = name.replace(".csv", "").split("_")
                 file_num = parts[2]
                 case = parts[-1]
+                curve_name = session_data.get(f"curve_name_case_{case}")
+                if curve_name:
+                    suffix = "head" if file_num == "1" else "eff"
+                    restored_name = f"{curve_name}-{suffix}.csv"
+                else:
+                    restored_name = name
                 at.session_state[f"curves_file_{file_num}_case_{case}"] = {
-                    "name": name,
+                    "name": restored_name,
                     "content": content,
                 }
 
@@ -345,14 +297,21 @@ class TestPerformanceEvaluation:
         at = AppTest.from_file(self.page_path, default_timeout=TIMEOUT)
         populate_session_state(at, session_data)
 
-        # Populate CSV files per case based on filename pattern
+        # Populate CSV files per case using the same legacy-name restoration as
+        # load_ccp_file so "Load Curves for Case A" builds the impeller from CSVs.
         for name, content in csv_files.items():
             if "curves_file_" in name:
                 parts = name.replace(".csv", "").split("_")
                 file_num = parts[2]
                 case = parts[-1]
+                curve_name = session_data.get(f"curve_name_case_{case}")
+                if curve_name:
+                    suffix = "head" if file_num == "1" else "eff"
+                    restored_name = f"{curve_name}-{suffix}.csv"
+                else:
+                    restored_name = name
                 at.session_state[f"curves_file_{file_num}_case_{case}"] = {
-                    "name": name,
+                    "name": restored_name,
                     "content": content,
                 }
 
